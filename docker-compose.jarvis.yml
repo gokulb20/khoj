@@ -1,0 +1,81 @@
+# Jarvis - Local AI Assistant
+# Optimized for M4 Mac, runs completely offline
+
+services:
+  database:
+    image: pgvector/pgvector:pg15
+    environment:
+      POSTGRES_USER: jarvis
+      POSTGRES_PASSWORD: jarvis_local_db_2024
+      POSTGRES_DB: jarvis
+    volumes:
+      - jarvis_db:/var/lib/postgresql/data/
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jarvis"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  sandbox:
+    image: ghcr.io/khoj-ai/terrarium:latest
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 2
+
+  server:
+    depends_on:
+      database:
+        condition: service_healthy
+    image: ghcr.io/khoj-ai/khoj:latest
+    ports:
+      - "42110:42110"
+    extra_hosts:
+      # This allows the container to reach Ollama on your Mac
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - jarvis_config:/root/.khoj/
+      - jarvis_models:/root/.cache/torch/sentence_transformers
+      - jarvis_models:/root/.cache/huggingface
+    environment:
+      # Database
+      - POSTGRES_DB=jarvis
+      - POSTGRES_USER=jarvis
+      - POSTGRES_PASSWORD=jarvis_local_db_2024
+      - POSTGRES_HOST=database
+      - POSTGRES_PORT=5432
+
+      # Security - generate your own with: openssl rand -hex 32
+      - KHOJ_DJANGO_SECRET_KEY=jarvis_secret_change_me_in_production_abc123
+      - KHOJ_DEBUG=False
+      - KHOJ_ADMIN_EMAIL=admin@jarvis.local
+      - KHOJ_ADMIN_PASSWORD=jarvis_admin_2024
+
+      # Local LLM via Ollama (running on your Mac)
+      - OPENAI_BASE_URL=http://host.docker.internal:11434/v1/
+      - KHOJ_DEFAULT_CHAT_MODEL=llama3.2
+
+      # Code sandbox (local)
+      - KHOJ_TERRARIUM_URL=http://sandbox:8080
+
+      # DISABLED: Cloud features
+      # - KHOJ_SEARXNG_URL (no web search - we're offline)
+      # - OPENAI_API_KEY (using local Ollama instead)
+      # - ANTHROPIC_API_KEY
+      # - GEMINI_API_KEY
+      # - SERPER_DEV_API_KEY
+
+      # Privacy: Disable telemetry
+      - KHOJ_TELEMETRY_DISABLE=True
+
+      # Local access only
+      - KHOJ_NO_HTTPS=True
+      - KHOJ_DOMAIN=localhost
+
+    command: --host="0.0.0.0" --port=42110 -vv --anonymous-mode --non-interactive
+
+volumes:
+  jarvis_config:
+  jarvis_db:
+  jarvis_models:
